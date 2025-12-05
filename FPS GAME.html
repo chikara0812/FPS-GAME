@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>FPS Aim Trainer – Fixed</title>
+<style>
+  :root {
+    --bg: #0f1320;
+    --panel: #171c2a;
+    --text: #e7eef9;
+    --muted: #a8b3c6;
+    --accent: #57c8ff;
+    --accent2: #9eff8f;
+    --grid: rgba(255,255,255,.06);
+  }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--text); font-family:system-ui,"Segoe UI",Roboto,"Noto Sans JP",sans-serif; }
+  #canvasWrap { position:fixed; inset:0; }
+  canvas { width:100vw; height:100vh; display:block; background: radial-gradient(1200px 800px at 50% 50%, #121629 0%, #0b0f1b 60%, #080b14 100%); }
+  /* UI */
+  #ui {
+    position:fixed; left:12px; top:12px; display:flex; gap:12px; flex-wrap:wrap; z-index:10;
+  }
+  .card { background:var(--panel); border:1px solid #243047; border-radius:10px; padding:12px 14px; box-shadow:0 6px 16px rgba(0,0,0,.35); }
+  .card h3 { margin:0 0 8px 0; font-size:14px; color:var(--muted); }
+  .row { display:flex; gap:10px; align-items:center; margin:6px 0; }
+  label { font-size:13px; }
+  select, input[type="number"], input[type="range"] {
+    background:#111524; color:var(--text); border:1px solid #2a3852; border-radius:8px; padding:6px 8px; font-size:13px;
+  }
+  button {
+    background:linear-gradient(180deg,#1a2132,#121828); color:var(--text); border:1px solid #2a3852; border-radius:10px; padding:10px 14px; font-weight:600; cursor:pointer;
+  }
+  button.primary { border-color:#2e6c94; background:linear-gradient(180deg,#1a2a3a,#0f1d2c); color:#d8f1ff; }
+  #hud { position:fixed; right:12px; bottom:12px; display:flex; gap:12px; flex-wrap:wrap; z-index:10; }
+  .stat { background:var(--panel); border:1px solid #243047; border-radius:10px; padding:8px 12px; min-width:120px; text-align:center; }
+  .stat b { color:var(--accent); }
+  #crosshair {
+    position:fixed; pointer-events:none; width:22px; height:22px; transform:translate(-50%,-50%); z-index:5;
+  }
+  .line { position:absolute; background:#98f7ff; }
+  .line.v { width:2px; height:22px; left:10px; top:0; }
+  .line.h { width:22px; height:2px; left:0; top:10px; }
+  /* Center grid for visibility */
+  #bgGrid {
+    position:fixed; inset:0; pointer-events:none; z-index:0;
+    background-image:
+      linear-gradient(var(--grid) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+    background-size: 40px 40px;
+    mix-blend-mode: screen;
+  }
+</style>
+</head>
+<body>
+  <div id="bgGrid"></div>
+
+  <div id="ui">
+    <div class="card">
+      <h3>セッション</h3>
+      <div class="row">
+        <label>モード：</label>
+        <select id="mode">
+          <option value="flick">フリック</option>
+          <option value="moving">トラッキング</option>
+          <option value="micro">マイクロ</option>
+          <option value="reactive">リアクティブ</option>
+        </select>
+      </div>
+      <div class="row">
+        <label>時間：</label>
+        <select id="duration">
+          <option value="30">30秒</option>
+          <option value="60" selected>60秒</option>
+          <option value="120">120秒</option>
+        </select>
+      </div>
+      <div class="row">
+        <label>ターゲット数：</label>
+        <input id="maxTargets" type="number" min="1" max="20" value="6" />
+      </div>
+      <div class="row">
+        <label>サイズ：</label>
+        <input id="size" type="range" min="12" max="80" value="30" />
+        <span id="sizeLabel">30px</span>
+      </div>
+      <div class="row">
+        <label>スポーン：</label>
+        <input id="spawn" type="range" min="300" max="3000" step="50" value="900" />
+        <span id="spawnLabel">900ms</span>
+      </div>
+      <div class="row">
+        <label>難易度：</label>
+        <select id="difficulty">
+          <option value="easy">Easy</option>
+          <option value="normal" selected>Normal</option>
+          <option value="hard">Hard</option>
+        </select>
+      </div>
+      <div class="row">
+        <label><input id="sound" type="checkbox" checked /> ヒット音</label>
+        <label><input id="showCrosshair" type="checkbox" checked /> クロスヘア</label>
+      </div>
+      <div class="row">
+        <button id="startBtn" class="primary">スタート [Space]</button>
+        <button id="stopBtn">ストップ</button>
+      </div>
+      <div style="font-size:12px; color:#b9c5d6;">左クリック：射撃 / 右クリック：ズーム / R：リロード / Esc：ポーズ</div>
+    </div>
+  </div>
+
+  <div id="hud">
+    <div class="stat">時間 <b id="time">0</b>s</div>
+    <div class="stat">スコア <b id="score">0</b></div>
+    <div class="stat">命中率 <b id="acc">100%</b></div>
+    <div class="stat">HS率 <b id="hs">0%</b></div>
+    <div class="stat">DPS <b id="dps">0</b></div>
+    <div class="stat">コンボ <b id="combo">x0</b></div>
+    <div class="stat">マガジン <b id="ammo">30/120</b></div>
+  </div>
+
+  <div id="canvasWrap"><canvas id="game"></canvas></div>
+
+  <div id="crosshair">
+    <div class="line v"></div>
+    <div class="line h"></div>
+  </div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d', { alpha: false });
+  // Fit without devicePixelRatio complexities (1:1 coordinates for reliability)
+  function fitCanvas() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+  }
+  fitCanvas();
+  window.addEventListener('resize', fitCanvas);
+
+  // UI refs
+  const ui = {
+    mode: document.getElementById('mode'),
+    duration: document.getElementById('duration'),
+    maxTargets: document.getElementById('maxTargets'),
+    size: document.getElementById('size'),
+    sizeLabel: document.getElementById('sizeLabel'),
+    spawn: document.getElementById('spawn'),
+    spawnLabel: document.getElementById('spawnLabel'),
+    difficulty: document.getElementById('difficulty'),
+    sound: document.getElementById('sound'),
+    showCrosshair: document.getElementById('showCrosshair'),
+    startBtn: document.getElementById('startBtn'),
+    stopBtn: document.getElementById('stopBtn'),
+  };
+  const hud = {
+    time: document.getElementById('time'),
+    score: document.getElementById('score'),
+    acc: document.getElementById('acc'),
+    hs: document.getElementById('hs'),
+    dps: document.getElementById('dps'),
+    combo: document.getElementById('combo'),
+    ammo: document.getElementById('ammo'),
+  };
+  const crosshair = document.getElementById('crosshair');
+
+  // Mouse tracking (screen coordinates = canvas coordinates)
+  const mouse = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+  function moveCrosshair(x, y) {
+    crosshair.style.left = x + 'px';
+    crosshair.style.top = y + 'px';
+  }
+  moveCrosshair(mouse.x, mouse.y);
+  canvas.addEventListener('mousemove', (e) => {
+    mouse.x = e.clientX;
+    mouse.y = e.clientY;
+    moveCrosshair(mouse.x, mouse.y);
+  });
+
+  // Prevent context menu
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  // State
+  const rnd = (min,max)=>Math.random()*(max-min)+min;
+  const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
+
+  const tick = new Audio();
+  tick.src = 'data:audio/wav;base64,UklGRhYAAABXQVZFZm10IBAAAAABAAEAESsAACJWAAACABAAZGF0YQAAAAAAAP8AAP//AAD//wAA///8AP//AAAA';
+  tick.volume = 0.3;
+
+  const state = {
+    running: false, paused: false,
+    t0: 0, timeLeft: 0,
+    score: 0, shots: 0, hits: 0, headshots: 0,
+    combo: 0, bestCombo: 0,
+    dpsWindow: [],
+    ammo: 30, reserve: 120,
+    zoom: 1.0,
+    targets: [], particles: [],
+    lastSpawn: 0,
+    spawnInterval: 900,
+    targetSize: 30,
+    maxTargets: 6,
+    mode: 'flick',
+    difficulty: 'normal',
+  };
+
+  // Targets with simple life/speed
+  function makeTarget() {
+    const sizeMul = state.difficulty==='easy'?1.2:state.difficulty==='hard'?0.8:1.0;
+    const size = state.targetSize * sizeMul;
+    const margin = size + 12;
+    const x = rnd(margin, canvas.width - margin);
+    const y = rnd(margin, canvas.height - margin);
+    const lifeBase = ({ flick: 1600, moving: 4000, micro: 900, reactive: 2200 })[state.mode];
+    const speedBase = ({ flick: 0, moving: state.difficulty==='hard'?280:state.difficulty==='easy'?140:200,
+                         micro: 70, reactive: 0 })[state.mode];
+    const dir = Math.atan2(rnd(-1,1), rnd(-1,1));
+    return {
+      x, y, r: size, headR: size*0.45,
+      life: lifeBase*(state.difficulty==='hard'?0.9:state.difficulty==='easy'?1.25:1.0),
+      vx: Math.cos(dir)*speedBase, vy: Math.sin(dir)*speedBase,
+      color: '#ff8a65', reactivePhase: 0,
+    };
+  }
+
+  function spawnIfNeeded(now) {
+    if (state.targets.length >= state.maxTargets) return;
+    if (now - state.lastSpawn >= state.spawnInterval) {
+      state.targets.push(makeTarget());
+      state.lastSpawn = now;
+    }
+  }
+
+  // Particles
+  function spawnHitParticles(x,y,color) {
+    for (let i=0;i<12;i++) state.particles.push({
+      x, y, life: 400, vx: rnd(-220,220), vy: rnd(-220,220), color
+    });
+  }
+
+  // Input
+  canvas.addEventListener('mousedown', (e) => {
+    if (!state.running) return;
+    if (e.button===0) shoot(mouse.x, mouse.y);
+    if (e.button===2) toggleZoom();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.code==='Space') { if (!state.running) start(); else if (state.paused) resume(); }
+    else if (e.code==='Escape') { if (state.running && !state.paused) pause(); }
+    else if (e.code==='KeyR') reload();
+  });
+
+  // UI bindings
+  ui.size.addEventListener('input', () => { state.targetSize = +ui.size.value; ui.sizeLabel.textContent = ui.size.value + 'px'; });
+  ui.spawn.addEventListener('input', () => { state.spawnInterval = +ui.spawn.value; ui.spawnLabel.textContent = ui.spawn.value + 'ms'; });
+  ui.maxTargets.addEventListener('input', () => { state.maxTargets = clamp(+ui.maxTargets.value,1,20); });
+  ui.mode.addEventListener('change', () => { state.mode = ui.mode.value; });
+  ui.difficulty.addEventListener('change', () => { state.difficulty = ui.difficulty.value; });
+  ui.showCrosshair.addEventListener('change', () => { crosshair.style.display = ui.showCrosshair.checked ? 'block' : 'none'; });
+  ui.startBtn.addEventListener('click', start);
+  ui.stopBtn.addEventListener('click', stop);
+
+  // Shooting
+  function shoot(cx, cy) {
+    if (state.paused) return;
+    if (state.ammo<=0) { log('弾切れ。Rでリロード'); return; }
+    state.shots++; state.ammo--;
+    let hit=false;
+    for (let i=state.targets.length-1;i>=0;i--) {
+      const t = state.targets[i];
+      const dx = cx - t.x, dy = cy - t.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist <= t.r) {
+        hit=true;
+        const isHead = dist <= t.headR;
+        const base = isHead ? 120 : 60;
+        const comboBonus = 1 + Math.min(state.combo * 0.04, 1.0);
+        state.score += Math.round(base*comboBonus);
+        state.hits++; if (isHead) state.headshots++;
+        state.combo++; state.bestCombo = Math.max(state.bestCombo, state.combo);
+        const now = performance.now();
+        state.dpsWindow.push({ t: now, v: base });
+        spawnHitParticles(t.x, t.y, isHead ? '#9eff8f' : '#57c8ff');
+        if (ui.sound.checked) { try { tick.currentTime = 0; tick.play(); } catch {} }
+        state.targets.splice(i,1);
+        break;
+      }
+    }
+    if (!hit) state.combo = 0;
+    updateHUD();
+  }
+
+  function reload() {
+    if (!state.running || state.paused) return;
+    const need = 30 - state.ammo;
+    if (need<=0 || state.reserve<=0) return;
+    const take = Math.min(need, state.reserve);
+    state.ammo += take; state.reserve -= take;
+    log('リロード：+'+take);
+    updateHUD();
+  }
+
+  function toggleZoom() {
+    state.zoom = state.zoom===1.0 ? 1.25 : 1.0;
+    canvas.style.filter = state.zoom>1 ? 'contrast(1.08) saturate(1.05)' : 'none';
+    log('ズーム '+(state.zoom>1?'ON':'OFF'));
+  }
+
+  // Loop
+  let rafId = null;
+  function loop(now) {
+    if (!state.running) return;
+    if (state.paused) { rafId = requestAnimationFrame(loop); return; }
+
+    const elapsed = now - state.t0;
+    const sessionMs = +ui.duration.value * 1000;
+    state.timeLeft = Math.max(0, Math.ceil((sessionMs - elapsed)/1000));
+    if (elapsed >= sessionMs) { finish(); return; }
+
+    spawnIfNeeded(now);
+
+    // Update targets
+    const dt = 16; const drag = 0.995;
+    for (let i=state.targets.length-1;i>=0;i--) {
+      const t = state.targets[i];
+      t.life -= dt;
+      if (state.mode==='reactive') {
+        t.reactivePhase += dt;
+        t.color = (Math.floor(t.reactivePhase/200)%2===0)?'#ffcc66':'#66ccff';
+      }
+      if (state.mode==='moving' || state.mode==='micro') {
+        t.x += t.vx * dt/1000;
+        t.y += t.vy * dt/1000;
+        t.vx *= drag; t.vy *= drag;
+        if (t.x - t.r < 0 && t.vx < 0) t.vx = Math.abs(t.vx);
+        if (t.x + t.r > canvas.width && t.vx > 0) t.vx = -Math.abs(t.vx);
+        if (t.y - t.r < 0 && t.vy < 0) t.vy = Math.abs(t.vy);
+        if (t.y + t.r > canvas.height && t.vy > 0) t.vy = -Math.abs(t.vy);
+      }
+      if (t.life <= 0) { state.targets.splice(i,1); state.combo = 0; }
+    }
+
+    // Particles
+    for (let i=state.particles.length-1;i>=0;i--) {
+      const p = state.particles[i];
+      p.life -= 16;
+      p.x += p.vx * 0.008;
+      p.y += p.vy * 0.008;
+      if (p.life <= 0) state.particles.splice(i,1);
+    }
+
+    // Draw
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+
+    // Subtle center guide to avoid "真っ暗"感
+    ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(canvas.width/2-20, canvas.height/2);
+    ctx.lineTo(canvas.width/2+20, canvas.height/2);
+    ctx.moveTo(canvas.width/2, canvas.height/2-20);
+    ctx.lineTo(canvas.width/2, canvas.height/2+20);
+    ctx.stroke();
+
+    // Targets
+    state.targets.forEach(t => {
+      // body
+      ctx.beginPath();
+      ctx.arc(t.x, t.y, t.r, 0, Math.PI*2);
+      ctx.fillStyle = t.color;
+      ctx.globalAlpha = 0.92;
+      ctx.fill();
+      ctx.globalAlpha = 1;
+
+      // inner head
+      ctx.beginPath();
+      ctx.arc(t.x, t.y, t.headR, 0, Math.PI*2);
+      ctx.fillStyle = '#24313f';
+      ctx.fill();
+
+      // outline
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#18202c';
+      ctx.stroke();
+    });
+
+    // Particles
+    state.particles.forEach(p => {
+      ctx.globalAlpha = Math.max(0, p.life/400);
+      ctx.fillStyle = p.color;
+      ctx.fillRect(p.x-1.5, p.y-1.5, 3, 3);
+      ctx.globalAlpha = 1;
+    });
+
+    // DPS
+    const cutoff = now - 2000;
+    state.dpsWindow = state.dpsWindow.filter(d => d.t >= cutoff);
+
+    updateHUD();
+    rafId = requestAnimationFrame(loop);
+  }
+
+  function updateHUD() {
+    hud.time.textContent = String(state.timeLeft);
+    hud.score.textContent = String(state.score);
+    const acc = state.shots ? Math.round((state.hits/state.shots)*100) : 100;
+    hud.acc.textContent = acc+'%';
+    const hs = state.hits ? Math.round((state.headshots/state.hits)*100) : 0;
+    hud.hs.textContent = hs+'%';
+    const dps = Math.round(state.dpsWindow.reduce((s,d)=>s+d.v,0)/2);
+    hud.dps.textContent = String(dps);
+    hud.combo.textContent = 'x'+state.combo;
+    hud.ammo.textContent = state.ammo + '/' + state.reserve;
+  }
+
+  // Session controls
+  function start() {
+    state.running = true; state.paused = false;
+    state.t0 = performance.now();
+    state.score = 0; state.shots = 0; state.hits = 0; state.headshots = 0;
+    state.combo = 0; state.bestCombo = 0;
+    state.targets = []; state.particles = []; state.dpsWindow = [];
+    state.lastSpawn = 0;
+    state.ammo = 30; state.reserve = 120;
+    state.mode = ui.mode.value;
+    state.targetSize = +ui.size.value;
+    state.spawnInterval = +ui.spawn.value;
+    state.maxTargets = +ui.maxTargets.value;
+    state.difficulty = ui.difficulty.value;
+    ui.startBtn.disabled = true; ui.stopBtn.disabled = false;
+    // Spawn immediately so画面が真っ暗に見えない
+    for (let i=0;i<Math.min(3, state.maxTargets);i++) state.targets.push(makeTarget());
+    loop(performance.now());
+  }
+  function stop() {
+    if (!state.running) return;
+    state.running = false; state.paused = false;
+    cancelAnimationFrame(rafId);
+    ui.startBtn.disabled = false; ui.stopBtn.disabled = true;
+  }
+  function pause() { state.paused = true; }
+  function resume() { state.paused = false; }
+  function finish() {
+    state.running = false;
+    cancelAnimationFrame(rafId);
+    ui.startBtn.disabled = false; ui.stopBtn.disabled = true;
+  }
+
+  function log(msg) { /* optional console */ /* console.log(msg); */ }
+
+  // Auto-start once loaded to avoid「スタート押さないと何も出ない」状態
+  window.addEventListener('load', () => {
+    setTimeout(() => start(), 200);
+  });
+})();
+</script>
+</body>
+</html>
